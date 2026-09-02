@@ -20,7 +20,7 @@ COUNTRIES = ["RU", "US", "DE", "FR", "UK", "JP"]
 
 DB_CONFIG = {
     "host": "localhost",
-    "port": 5432,
+    "port": 5433,
     "dbname": "recsys",
     "user": "postgres",
     "password": "postgres",

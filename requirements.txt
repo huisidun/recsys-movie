@@ -3,3 +3,7 @@ pandas==2.2.0
 numpy==1.26.0
 psycopg2-binary==2.9.9
 EOF
+matplotlib==3.8.2
+seaborn==0.13.1
+sqlalchemy==2.0.25 
+scikit-surprise==1.1.3

@@ -5,6 +5,7 @@ from pydantic import BaseModel
 import joblib
 import pandas as pd
 from sqlalchemy import create_engine
+from pathlib import Path
 
 app = FastAPI(
     title="RecSys Movie API",
@@ -22,13 +23,17 @@ DB_CONFIG = {
 db_url = f"postgresql://{DB_CONFIG['user']}:{DB_CONFIG['password']}@{DB_CONFIG['host']}:{DB_CONFIG['port']}/{DB_CONFIG['dbname']}"
 engine = create_engine(db_url)
 
+BASE_DIR = Path(__file__).resolve().parent.parent
+MODEL_PATH = BASE_DIR / "models" / "svd_model.pkl"
 
-print("загрузка модели SVD в память..")
+print(f"Ищем модель по пути: {MODEL_PATH}")
 try:
-    model = joblib.load("models/svd_model.pkl")
-    print("модель загружена")
+    model = joblib.load(MODEL_PATH)
+    print("модель успешно загружена")
 except FileNotFoundError:
-    print("ОШИБКА: Файл models/svd_model.pkl не найден! Сначала запусти src/models/train_svd.py")
+    print(" ОШИБКА: Файл модели не найден!")
+    print(f"Убедись, что файл лежит здесь: {MODEL_PATH}")
+    print("Если нет, запусти: python src/models/train_svd.py")
     model = None
 
 
@@ -54,9 +59,6 @@ def read_root():
 
 @app.post("/recommend", response_model=RecommendationResponse)
 def get_recommendations(request: RecommendationRequest):
-    """
-    ринимает user_id и возвращает топ-K фильмов.
-    """
     if model is None:
         raise HTTPException(status_code=500, detail="Модель не загружена")
 
@@ -82,7 +84,7 @@ def get_recommendations(request: RecommendationRequest):
         MovieRecommendation(
             item_id=row["item_id"],
             title=row["title"],
-            predicted_rating=round(row["predicted_rating"], 2)
+            predicted_rating=round(float(row["predicted_rating"]), 2)
         )
         for _, row in top_movies.iterrows()
     ]

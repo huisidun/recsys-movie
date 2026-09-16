@@ -33,3 +33,6 @@ pgdata/
 
 # Logs
 *.log
+
+ml-latest-small.zip
+ml-latest-small/

@@ -36,3 +36,7 @@ pgdata/
 
 ml-latest-small.zip
 ml-latest-small/
+
+# Environment variables (секреты)
+.env
+.env.local

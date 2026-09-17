@@ -5,52 +5,23 @@ import requests
 import pandas as pd
 from sqlalchemy import create_engine
 
-st.set_page_config(
-    page_title="🎬 Movie Recommender",
-    page_icon="🎬",
-    layout="wide"
-)
+st.set_page_config(page_title="Movie Recommender", page_icon="🎬", layout="wide")
 
 st.title("Персональные рекомендации фильмов")
-st.markdown("""
-Это демонстрационная версия рекомендательной системы. 
-Система анализирует ваши предпочтения и предлагает фильмы, которые могут вам понравиться.
-""")
+st.markdown("Выберите пользователя и получите рекомендации")
 
 @st.cache_resource
 def get_db_engine():
-    """Создаём подключение к PostgreSQL. Кэшируем, чтобы не создавать каждый раз."""
     return create_engine("postgresql://postgres:postgres@localhost:5433/recsys")
 
 @st.cache_data
 def get_users_list():
-    """Загружаем список пользователей из базы для выпадающего списка."""
-    try:
-        engine = get_db_engine()
-        query = "SELECT user_id, username, age, country FROM users ORDER BY user_id"
-        users_df = pd.read_sql(query, engine)
-        return users_df
-    except Exception as e:
-        st.error(f"Не удалось загрузить пользователей: {e}")
-        return pd.DataFrame()
+    engine = get_db_engine()
+    return pd.read_sql("SELECT user_id, username, age, country FROM users ORDER BY user_id", engine)
 
 def get_recommendations(user_id, top_k=10):
-    """
-    Отправляем запрос к FastAPI сервису и получаем рекомендации.
-    
-    Args:
-        user_id: ID пользователя
-        top_k: сколько фильмов рекомендовать
-    
-    Returns:
-        Список рекомендаций или None если ошибка
-    """
     api_url = "http://127.0.0.1:8000/recommend"
-    
-    payload = {
-        "user_id": user_id,
-        "top_k": top_k
-    }
+    payload = {"user_id": user_id, "top_k": top_k}
     
     try:
         response = requests.post(api_url, json=payload, timeout=10)
@@ -59,16 +30,11 @@ def get_recommendations(user_id, top_k=10):
         else:
             st.error(f"Ошибка API: {response.status_code}")
             return None
-    except requests.exceptions.ConnectionError:
-        st.error("Не удалось подключиться к серверу. Убедитесь, что FastAPI запущен:")
-        st.code("uvicorn src.api.main:app --reload")
-        return None
     except Exception as e:
-        st.error(f"Произошла ошибка: {e}")
+        st.error(f"Ошибка: {e}")
         return None
 
 st.sidebar.header("Настройки")
-
 users_df = get_users_list()
 
 if not users_df.empty:
@@ -77,63 +43,54 @@ if not users_df.empty:
         label = f"Пользователь {row['user_id']} ({row['age']} лет, {row['country']})"
         user_options[label] = row['user_id']
     
-    selected_label = st.sidebar.selectbox(
-        "Выберите пользователя:",
-        options=list(user_options.keys()),
-        index=0  
-    )
-    
+    selected_label = st.sidebar.selectbox("Выберите пользователя:", options=list(user_options.keys()), index=0)
     selected_user_id = user_options[selected_label]
     
-    top_k = st.sidebar.slider(
-        "Количество рекомендаций:",
-        min_value=3,
-        max_value=20,
-        value=10
-    )
+    top_k = st.sidebar.slider("Количество рекомендаций:", min_value=3, max_value=20, value=10)
     
     if st.sidebar.button("Получить рекомендации", type="primary"):
-        with st.spinner("Анализируем ваши предпочтения..."):
+        with st.spinner("Загрузка..."):
             recommendations = get_recommendations(selected_user_id, top_k)
         
         if recommendations and 'recommendations' in recommendations:
             st.success(f"Найдено {len(recommendations['recommendations'])} рекомендаций!")
             
+            engine = get_db_engine()
+            
             for i, movie in enumerate(recommendations['recommendations']):
+                poster_query = f"SELECT poster_url, overview FROM items WHERE item_id = {movie['item_id']}"
+                poster_df = pd.read_sql(poster_query, engine)
+                
+                poster_url = None
+                overview = ""
+                
+                if not poster_df.empty:
+                    poster_url = poster_df.iloc[0]['poster_url']
+                    overview = poster_df.iloc[0]['overview'] or ""
+                
                 col1, col2, col3 = st.columns([1, 3, 1])
                 
                 with col1:
-                    st.image(
-                        "https://via.placeholder.com/150x225/4CAF50/FFFFFF?text=Movie",
-                        use_column_width=True
-                    )
+                    if poster_url:
+                        st.image(poster_url, width=150)
+                    else:
+                        st.image("https://via.placeholder.com/150x225/4CAF50/FFFFFF?text=No+Poster", width=150)
                 
                 with col2:
                     st.subheader(f"{i+1}. {movie['title']}")
-                    st.markdown(f"**Предсказанная оценка:** ⭐ {movie['predicted_rating']}/5.0")
-                    st.markdown(f"**ID фильма:** {movie['item_id']}")
+                    st.markdown(f"**Оценка:** {movie['predicted_rating']}/5.0")
+                    if overview:
+                        st.caption(overview[:150])
                 
                 with col3:
-                    st.metric(
-                        label="Рейтинг",
-                        value=f"{movie['predicted_rating']}",
-                        delta=None
-                    )
+                    st.metric("Рейтинг", f"{movie['predicted_rating']}")
                 
                 if i < len(recommendations['recommendations']) - 1:
                     st.divider()
         else:
-            st.warning("Не удалось получить рекомендации. Попробуйте ещё раз.")
+            st.warning("Не удалось получить рекомендации.")
     
     st.sidebar.markdown("---")
     st.sidebar.info(f"**Текущий пользователь:** {selected_label}")
-    
 else:
-    st.error("База данных пуста или недоступна. Запустите генератор данных.")
-
-st.markdown("---")
-st.markdown("""
-<div style='text-align: center; color: gray;'>
-    <small>Рекомендательная система на основе SVD</small>
-</div>
-""", unsafe_allow_html=True)
+    st.error("База данных пуста.")

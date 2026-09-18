@@ -1,14 +1,10 @@
-# Streamlit приложение для демонстрации рекомендательной системы
-
 import streamlit as st
 import requests
 import pandas as pd
 from sqlalchemy import create_engine
 
 st.set_page_config(page_title="Movie Recommender", page_icon="🎬", layout="wide")
-
 st.title("Персональные рекомендации фильмов")
-st.markdown("Выберите пользователя и получите рекомендации")
 
 @st.cache_resource
 def get_db_engine():
@@ -22,75 +18,195 @@ def get_users_list():
 def get_recommendations(user_id, top_k=10):
     api_url = "http://127.0.0.1:8000/recommend"
     payload = {"user_id": user_id, "top_k": top_k}
-    
     try:
         response = requests.post(api_url, json=payload, timeout=10)
         if response.status_code == 200:
             return response.json()
         else:
-            st.error(f"Ошибка API: {response.status_code}")
+            st.error(f"ошибка API: {response.status_code} - {response.text}")
             return None
     except Exception as e:
-        st.error(f"Ошибка: {e}")
+        st.error(f"ошибка подключения: {e}")
         return None
 
-st.sidebar.header("Настройки")
-users_df = get_users_list()
+tab_existing, tab_new = st.tabs(["Существующий пользователь", "Новый пользователь"])
 
-if not users_df.empty:
-    user_options = {}
-    for _, row in users_df.iterrows():
-        label = f"Пользователь {row['user_id']} ({row['age']} лет, {row['country']})"
-        user_options[label] = row['user_id']
-    
-    selected_label = st.sidebar.selectbox("Выберите пользователя:", options=list(user_options.keys()), index=0)
-    selected_user_id = user_options[selected_label]
-    
-    top_k = st.sidebar.slider("Количество рекомендаций:", min_value=3, max_value=20, value=10)
-    
-    if st.sidebar.button("Получить рекомендации", type="primary"):
-        with st.spinner("Загрузка..."):
-            recommendations = get_recommendations(selected_user_id, top_k)
+with tab_existing:
+    st.markdown("Выберите пользователя из списка и получите рекомендации")
+    st.sidebar.header("Настройки")
+    users_df = get_users_list()
+
+    if not users_df.empty:
+        user_options = {}
+        for _, row in users_df.iterrows():
+            label = f"Пользователь {row['user_id']} ({row['age']} лет, {row['country']})"
+            user_options[label] = row['user_id']
         
-        if recommendations and 'recommendations' in recommendations:
-            st.success(f"Найдено {len(recommendations['recommendations'])} рекомендаций!")
+        selected_label = st.sidebar.selectbox("Выберите пользователя:", options=list(user_options.keys()), index=0)
+        selected_user_id = user_options[selected_label]
+        top_k = st.sidebar.slider("Количество рекомендаций:", min_value=3, max_value=20, value=10)
+        
+        if st.sidebar.button("Получить рекомендации", type="primary"):
+            with st.spinner("Загрузка..."):
+                recommendations = get_recommendations(selected_user_id, top_k)
             
-            engine = get_db_engine()
-            
-            for i, movie in enumerate(recommendations['recommendations']):
-                poster_query = f"SELECT poster_url, overview FROM items WHERE item_id = {movie['item_id']}"
-                poster_df = pd.read_sql(poster_query, engine)
+            if recommendations and 'recommendations' in recommendations:
+                st.success(f"Найдено {len(recommendations['recommendations'])} рекомендаций")
+                engine = get_db_engine()
                 
-                poster_url = None
-                overview = ""
-                
-                if not poster_df.empty:
-                    poster_url = poster_df.iloc[0]['poster_url']
-                    overview = poster_df.iloc[0]['overview'] or ""
-                
-                col1, col2, col3 = st.columns([1, 3, 1])
-                
-                with col1:
-                    if poster_url:
-                        st.image(poster_url, width=150)
-                    else:
-                        st.image("https://via.placeholder.com/150x225/4CAF50/FFFFFF?text=No+Poster", width=150)
-                
-                with col2:
-                    st.subheader(f"{i+1}. {movie['title']}")
-                    st.markdown(f"**Оценка:** {movie['predicted_rating']}/5.0")
-                    if overview:
-                        st.caption(overview[:150])
-                
-                with col3:
-                    st.metric("Рейтинг", f"{movie['predicted_rating']}")
-                
-                if i < len(recommendations['recommendations']) - 1:
-                    st.divider()
-        else:
-            st.warning("Не удалось получить рекомендации.")
+                for i, movie in enumerate(recommendations['recommendations']):
+                    poster_query = f"SELECT poster_url, overview FROM items WHERE item_id = {movie['item_id']}"
+                    poster_df = pd.read_sql(poster_query, engine)
+                    poster_url = poster_df.iloc[0]['poster_url'] if not poster_df.empty else None
+                    overview = poster_df.iloc[0]['overview'] if not poster_df.empty and poster_df.iloc[0]['overview'] else ""
+                    
+                    col1, col2, col3 = st.columns([1, 3, 1])
+                    with col1:
+                        st.image(poster_url if poster_url else "https://via.placeholder.com/150x225/4CAF50/FFFFFF?text=No+Poster", width=150)
+                    with col2:
+                        st.subheader(f"{i+1}. {movie['title']}")
+                        st.markdown(f"**Оценка:** {movie['predicted_rating']}/5.0")
+                        if overview: st.caption(overview[:150])
+                    with col3:
+                        st.metric("Рейтинг", f"{movie['predicted_rating']}")
+                    if i < len(recommendations['recommendations']) - 1: st.divider()
+            else:
+                st.warning("Не удалось получить рекомендации")
+        
+        st.sidebar.markdown("---")
+        st.sidebar.info(f"**Текущий пользователь:** {selected_label}")
+    else:
+        st.error("База данных пуста.")
+
+with tab_new:
+    st.subheader("Шаг 1: Расскажите о себе")
+    col1, col2 = st.columns(2)
+    with col1: new_age = st.number_input("Ваш возраст", min_value=10, max_value=100, value=25)
+    with col2: new_country = st.selectbox("Ваша страна", ["RU", "US", "DE", "FR", "UK", "JP", "CA", "AU", "IT", "ES"])
     
-    st.sidebar.markdown("---")
-    st.sidebar.info(f"**Текущий пользователь:** {selected_label}")
-else:
-    st.error("База данных пуста.")
+    st.markdown("---")
+    st.subheader("Шаг 2: Оцените фильмы")
+    st.markdown("Мы покажем популярные фильмы. Оцените те, что видели, или пропустите незнакомые.")
+    
+    if 'onboarding_movies' not in st.session_state: st.session_state.onboarding_movies = []
+    if 'current_movie_index' not in st.session_state: st.session_state.current_movie_index = 0
+    if 'ratings' not in st.session_state: st.session_state.ratings = {}
+    if 'skipped_count' not in st.session_state: st.session_state.skipped_count = 0
+    if 'show_recommendations' not in st.session_state: st.session_state.show_recommendations = False
+
+    def load_random_movies(count=50):
+        try:
+            response = requests.get(f"http://127.0.0.1:8000/random_movies?count={count}", timeout=10)
+            if response.status_code == 200:
+                return response.json()['movies']
+        except Exception as e:
+            st.error(f"ошибка загрузки: {e}")
+        return []
+
+    if not st.session_state.onboarding_movies and not st.session_state.show_recommendations:
+        if st.button("Начать онбординг", type="primary"):
+            with st.spinner("Загружаем фильмы..."):
+                st.session_state.onboarding_movies = load_random_movies(70) # количество неповторяющихся фильмов для онбординга
+            st.rerun()
+
+    if st.session_state.onboarding_movies and not st.session_state.show_recommendations:
+        idx = st.session_state.current_movie_index
+        
+        if idx < len(st.session_state.onboarding_movies):
+            current_movie = st.session_state.onboarding_movies[idx]
+            
+            col_poster, col_info = st.columns([1, 3])
+            with col_poster:
+                st.image(current_movie.get('poster_url') or "https://via.placeholder.com/150x225/4CAF50/FFFFFF?text=No+Poster", width=150)
+            
+            with col_info:
+                st.subheader(current_movie['title'])
+                st.markdown(f"**Фильм {idx + 1}** | Оценено: {len(st.session_state.ratings)} | Пропущено: {st.session_state.skipped_count}")
+                rating = st.slider("Ваша оценка:", min_value=0.5, max_value=5.0, value=3.5, step=0.5, key=f"slider_{current_movie['item_id']}")
+            
+            col_btn1, col_btn2 = st.columns(2)
+            with col_btn1:
+                if st.button("Оценить", type="primary", use_container_width=True):
+                    st.session_state.ratings[current_movie['item_id']] = rating
+                    st.session_state.current_movie_index += 1
+                    if len(st.session_state.ratings) >= 5:
+                        st.session_state.show_recommendations = True
+                    st.rerun()
+            
+            with col_btn2:
+                if st.button("Не знаю этот фильм", use_container_width=True):
+                    st.session_state.skipped_count += 1
+                    st.session_state.current_movie_index += 1
+                    st.rerun()
+                
+                if st.session_state.skipped_count >= 2 and len(st.session_state.ratings) > 0:
+                    st.caption("Оцените пять фильмов для получения более точных рекомендаций")
+                    if st.button("Пропустить и получить рекомендации", type="secondary", use_container_width=True):
+                        st.session_state.show_recommendations = True
+                        st.rerun()
+        else:
+            st.info("Вы просмотрели все предложенные фильмы!")
+            st.session_state.show_recommendations = True
+            st.rerun()
+
+    # Создание профиля
+    if st.session_state.show_recommendations:
+        st.markdown("---")
+        st.subheader("Создаём ваш профиль!")
+        
+        if len(st.session_state.ratings) < 5:
+            st.warning(f"Вы оценили только {len(st.session_state.ratings)} фильмов. Рекомендации могут быть менее точными.")
+        else:
+            st.success(f"Отлично! Вы оценили {len(st.session_state.ratings)} фильмов.")
+        
+        if st.button("Создать профиль и получить рекомендации", type="primary"):
+            with st.spinner("Создаём профиль..."):
+                payload = {
+                    "age": int(new_age),
+                    "country": str(new_country),
+                    "ratings": [{"item_id": int(k), "rating": float(v)} for k, v in st.session_state.ratings.items()]
+                }
+                
+                try:
+                    response = requests.post("http://127.0.0.1:8000/create_user", json=payload, timeout=10)
+                    if response.status_code == 200:
+                        new_user_id = response.json()['user_id']
+                        st.success(f"Профиль создан! Ваш ID: {new_user_id}")
+                        
+                        with st.spinner("Генерируем рекомендации..."):
+                            recommendations = get_recommendations(new_user_id, top_k=10)
+                        
+                        if recommendations and 'recommendations' in recommendations:
+                            st.subheader("🎬 Ваши персональные рекомендации:")
+                            engine = get_db_engine()
+                            for i, movie in enumerate(recommendations['recommendations']):
+                                poster_query = f"SELECT poster_url, overview FROM items WHERE item_id = {movie['item_id']}"
+                                poster_df = pd.read_sql(poster_query, engine)
+                                poster_url = poster_df.iloc[0]['poster_url'] if not poster_df.empty else None
+                                overview = poster_df.iloc[0]['overview'] if not poster_df.empty and poster_df.iloc[0]['overview'] else ""
+                                
+                                col1, col2, col3 = st.columns([1, 3, 1])
+                                with col1:
+                                    st.image(poster_url if poster_url else "https://via.placeholder.com/150x225/4CAF50/FFFFFF?text=No+Poster", width=150)
+                                with col2:
+                                    st.subheader(f"{i+1}. {movie['title']}")
+                                    st.markdown(f"**Оценка:** {movie['predicted_rating']}/5.0")
+                                    if overview: st.caption(overview[:150])
+                                with col3:
+                                    st.metric("Рейтинг", f"{movie['predicted_rating']}")
+                                if i < len(recommendations['recommendations']) - 1: st.divider()
+                        else:
+                            st.warning("Не удалось получить рекомендации.")
+                    else:
+                        st.error(f"Ошибка создания профиля: {response.status_code} - {response.text}")
+                except Exception as e:
+                    st.error(f"Ошибка: {e}")
+            
+            st.markdown("---")
+            if st.button("Начать онбординг заново"):
+                st.session_state.onboarding_movies = []
+                st.session_state.current_movie_index = 0
+                st.session_state.ratings = {}
+                st.session_state.skipped_count = 0
+                st.session_state.show_recommendations = False
+                st.rerun()

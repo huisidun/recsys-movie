@@ -1,10 +1,11 @@
-# FastAPI сервис для получения рекомендаций.
+# FastAPI сервис для получения рекомендаций
 
+from typing import List
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 import joblib
 import pandas as pd
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from pathlib import Path
 
 app = FastAPI(
@@ -24,16 +25,16 @@ db_url = f"postgresql://{DB_CONFIG['user']}:{DB_CONFIG['password']}@{DB_CONFIG['
 engine = create_engine(db_url)
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-MODEL_PATH = BASE_DIR / "models" / "svd_model.pkl"
+MODEL_PATH = BASE_DIR / "models" / "svd_movielens_model.pkl"
 
 print(f"Ищем модель по пути: {MODEL_PATH}")
 try:
     model = joblib.load(MODEL_PATH)
     print("модель успешно загружена")
 except FileNotFoundError:
-    print(" ОШИБКА: Файл модели не найден!")
-    print(f"Убедись, что файл лежит здесь: {MODEL_PATH}")
-    print("Если нет, запусти: python src/models/train_svd.py")
+    print("ОШИБКА: Файл модели не найден")
+    print(f"убедись, что файл лежит здесь: {MODEL_PATH}")
+    print("если нет, запусти: python src/models/train_svd.py")
     model = None
 
 
@@ -48,23 +49,38 @@ class MovieRecommendation(BaseModel):
 
 class RecommendationResponse(BaseModel):
     user_id: int
-    recommendations: list[MovieRecommendation]
+    recommendations: List[MovieRecommendation]
 
-# эндпоинты 
+class RatingItem(BaseModel):
+    item_id: int
+    rating: float
+
+class NewUserRequest(BaseModel):
+    age: int
+    country: str
+    ratings: List[RatingItem] 
+
+class NewUserResponse(BaseModel):
+    user_id: int
+    message: str
+
+
 
 @app.get("/")
 def read_root():
-    """проверка, что сервер работает."""
+    """проверка, что сервер работает"""
     return {"status": "ok", "message": "RecSys API is running!"}
+
 
 @app.post("/recommend", response_model=RecommendationResponse)
 def get_recommendations(request: RecommendationRequest):
+    """принимает user_id и возвращает топ-K фильмов"""
     if model is None:
-        raise HTTPException(status_code=500, detail="Модель не загружена")
+        raise HTTPException(status_code=500, detail="модель не загружена")
 
     user_check = pd.read_sql(f"SELECT 1 FROM users WHERE user_id = {request.user_id}", engine)
     if user_check.empty:
-        raise HTTPException(status_code=404, detail=f"Пользователь {request.user_id} не найден в базе")
+        raise HTTPException(status_code=404, detail=f"пользователь {request.user_id} не найден в базе")
     
     all_items = pd.read_sql("SELECT item_id, title FROM items", engine)
     
@@ -82,8 +98,8 @@ def get_recommendations(request: RecommendationRequest):
     
     recommendations = [
         MovieRecommendation(
-            item_id=row["item_id"],
-            title=row["title"],
+            item_id=int(row["item_id"]),
+            title=str(row["title"]),
             predicted_rating=round(float(row["predicted_rating"]), 2)
         )
         for _, row in top_movies.iterrows()
@@ -93,3 +109,77 @@ def get_recommendations(request: RecommendationRequest):
         user_id=request.user_id,
         recommendations=recommendations
     )
+
+@app.post("/create_user", response_model=NewUserResponse)
+def create_new_user(request: NewUserRequest):
+    """
+    создаёт нового пользователя в БД на основе анкеты и оценок
+    возвращает user_id для получения рекомендаций
+    """
+    if model is None:
+        raise HTTPException(status_code=500, detail="модель не загружена")
+    
+    try:
+        max_id_query = "SELECT COALESCE(MAX(user_id), 0) as max_id FROM users"
+        max_id_result = pd.read_sql(max_id_query, engine)
+        new_user_id = int(max_id_result.iloc[0]['max_id']) + 1
+        
+        insert_user_query = f"""
+            INSERT INTO users (user_id, username, age, gender, country)
+            VALUES ({new_user_id}, 'new_user_{new_user_id}', {request.age}, 'M', '{request.country}')
+        """
+        with engine.connect() as conn:
+            conn.execute(text(insert_user_query))
+            conn.commit()
+        
+        for rating_data in request.ratings:
+            insert_rating_query = f"""
+                INSERT INTO interactions (user_id, item_id, rating)
+                VALUES ({new_user_id}, {rating_data.item_id}, {rating_data.rating})
+                ON CONFLICT (user_id, item_id) DO UPDATE SET rating = {rating_data.rating}
+            """
+            with engine.connect() as conn:
+                conn.execute(text(insert_rating_query))
+                conn.commit()
+        
+        return NewUserResponse(
+            user_id=new_user_id,
+            message=f"пользователь {new_user_id} успешно создан!"
+        )
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"ошибка создания пользователя: {str(e)}")
+
+
+@app.get("/random_movies")
+def get_random_movies(count: int = 50):  
+    """
+    возвращает случайные популярные фильмы для быстрой оценки новым пользователем
+    """
+    try:
+        query = f"""
+            SELECT item_id, title, poster_url 
+            FROM items 
+            WHERE item_id IN (
+                SELECT item_id FROM interactions 
+                GROUP BY item_id 
+                ORDER BY COUNT(*) DESC 
+                LIMIT 500
+            )
+            ORDER BY RANDOM()
+            LIMIT {count}
+        """
+        movies_df = pd.read_sql(query, engine)
+        
+        movies = []
+        for _, row in movies_df.iterrows():
+            movies.append({
+                "item_id": int(row['item_id']),
+                "title": str(row['title']),
+                "poster_url": str(row['poster_url']) if pd.notna(row['poster_url']) else None
+            })
+        
+        return {"movies": movies}
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"ошибка получения фильмов: {str(e)}")

@@ -1,6 +1,6 @@
 # FastAPI сервис для получения рекомендаций
 
-from typing import List
+from typing import List, Optional
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 import joblib
@@ -91,17 +91,25 @@ def read_root():
     return {"status": "ok", "message": "RecSys API is running!"}
 
 
+class RecommendationRequest(BaseModel):
+    user_id: int
+    top_k: int = 10
+    genre: Optional[str] = None  
+
 @app.post("/recommend", response_model=RecommendationResponse)
 def get_recommendations(request: RecommendationRequest):
-    """принимает user_id и возвращает топ-K фильмов"""
+    """принимает user_id и возвращает топ-K фильмов, опционально фильтрует по жанру"""
     if model is None:
-        raise HTTPException(status_code=500, detail="модель не загружена")
+        raise HTTPException(status_code=500, detail="Модель не загружена")
 
     user_check = pd.read_sql(f"SELECT 1 FROM users WHERE user_id = {request.user_id}", engine)
     if user_check.empty:
-        raise HTTPException(status_code=404, detail=f"пользователь {request.user_id} не найден в базе")
+        raise HTTPException(status_code=404, detail=f"Пользователь {request.user_id} не найден в базе")
     
-    all_items = pd.read_sql("SELECT item_id, title FROM items", engine)
+    if request.genre:
+        all_items = pd.read_sql(f"SELECT item_id, title FROM items WHERE genres LIKE '%{request.genre}%'", engine)
+    else:
+        all_items = pd.read_sql("SELECT item_id, title FROM items", engine)
     
     predictions = []
     for _, row in all_items.iterrows():
@@ -128,7 +136,8 @@ def get_recommendations(request: RecommendationRequest):
         user_id=request.user_id,
         recommendations=recommendations
     )
-
+    
+    
 @app.post("/create_user", response_model=NewUserResponse)
 def create_new_user(request: NewUserRequest):
     """

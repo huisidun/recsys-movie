@@ -29,7 +29,7 @@ def get_recommendations(user_id, top_k=10):
         st.error(f"ошибка подключения: {e}")
         return None
 
-tab_existing, tab_new = st.tabs(["Существующий пользователь", "Новый пользователь"])
+tab_existing, tab_new, tab_profile = st.tabs(["Существующий пользователь", "Новый пользователь", "Личный кабинет"])
 
 with tab_existing:
     st.markdown("Выберите пользователя из списка и получите рекомендации")
@@ -210,3 +210,90 @@ with tab_new:
                 st.session_state.skipped_count = 0
                 st.session_state.show_recommendations = False
                 st.rerun()
+                
+                
+                
+with tab_profile:
+    st.header(" Личный кабинет")
+    
+    profile_user_label = st.selectbox("Выберите ваш профиль:", options=list(user_options.keys()), index=0, key="profile_user_select")
+    profile_user_id = user_options[profile_user_label]
+    
+    st.subheader(" Найти и оценить фильм")
+    search_query = st.text_input("Введите название фильма:", key="movie_search")
+    
+    if search_query and len(search_query) > 2:
+        with st.spinner("Ищем фильмы..."):
+            try:
+                search_response = requests.get(f"http://127.0.0.1:8000/search_movies?query={search_query}", timeout=10)
+                if search_response.status_code == 200:
+                    results = search_response.json()['results']
+                    
+                    if not results:
+                        st.info("Ничего не найдено. Попробуйте другое название.")
+                    else:
+                        st.markdown(f"Найдено совпадений: {len(results)}")
+                        
+                        for movie in results:
+                            col1, col2, col3 = st.columns([1, 3, 2])
+                            with col1:
+                                st.image(movie.get('poster_url') or "https://via.placeholder.com/100x150", width=80)
+                            with col2:
+                                st.write(f"**{movie['title']}**")
+                                st.caption(f"Совпадение: {movie['match_score']}%")
+                            with col3:
+                                rating = st.slider("Оценка", 0.5, 5.0, 4.0, step=0.5, key=f"rate_{movie['item_id']}")
+                                if st.button("Сохранить оценку", key=f"btn_rate_{movie['item_id']}"):
+                                    req = {"user_id": profile_user_id, "item_id": movie['item_id'], "rating": rating}
+                                    resp = requests.post("http://127.0.0.1:8000/rate_movie", json=req)
+                                    if resp.status_code == 200:
+                                        st.success("Оценка сохранена!")
+                                        st.rerun()
+                                    else:
+                                        st.error("Ошибка сохранения")
+                                
+                                if st.button("В 'Хочу посмотреть'", key=f"btn_wl_{movie['item_id']}"):
+                                    req = {"user_id": profile_user_id, "item_id": movie['item_id'], "action": "add"}
+                                    resp = requests.post("http://127.0.0.1:8000/watchlist", json=req)
+                                    if resp.status_code == 200:
+                                        st.success("Добавлено в список!")
+                                        st.rerun()
+                                    else:
+                                        st.error("Ошибка добавления")
+                            st.divider()
+            except Exception as e:
+                st.error(f"Ошибка поиска: {e}")
+
+    st.markdown("---")
+    
+    col_hist, col_wl = st.columns(2)
+    
+    with col_hist:
+        st.subheader("Мои оценки")
+        with st.spinner("Загрузка истории..."):
+            profile_resp = requests.get(f"http://127.0.0.1:8000/user_profile?user_id={profile_user_id}")
+            if profile_resp.status_code == 200:
+                profile_data = profile_resp.json()
+                
+                if not profile_data['rated_movies']:
+                    st.info("Вы ещё ничего не оценили.")
+                else:
+                    for movie in profile_data['rated_movies']:
+                        st.markdown(f"**{movie['title']}** — ⭐ {movie['rating']}")
+            else:
+                st.error("Не удалось загрузить профиль")
+
+    with col_wl:
+        st.subheader("Хочу посмотреть")
+        if 'profile_data' in locals() and profile_data['watchlist']:
+            for movie in profile_data['watchlist']:
+                col_wl_1, col_wl_2 = st.columns([3, 1])
+                with col_wl_1:
+                    st.write(f"🎬 {movie['title']}")
+                with col_wl_2:
+                    if st.button("Удалить", key=f"rm_wl_{movie['item_id']}"):
+                        req = {"user_id": profile_user_id, "item_id": movie['item_id'], "action": "remove"}
+                        requests.post("http://127.0.0.1:8000/watchlist", json=req)
+                        st.rerun()
+        else:
+            st.info("Список пуст.")

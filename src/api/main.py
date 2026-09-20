@@ -7,6 +7,7 @@ import joblib
 import pandas as pd
 from sqlalchemy import create_engine, text
 from pathlib import Path
+from rapidfuzz import process, fuzz
 
 app = FastAPI(
     title="RecSys Movie API",
@@ -64,6 +65,24 @@ class NewUserResponse(BaseModel):
     user_id: int
     message: str
 
+class SearchResponse(BaseModel):
+    query: str
+    results: List[dict]
+
+class RateMovieRequest(BaseModel):
+    user_id: int
+    item_id: int
+    rating: float
+
+class WatchlistRequest(BaseModel):
+    user_id: int
+    item_id: int
+    action: str  
+
+class UserProfileResponse(BaseModel):
+    user_id: int
+    rated_movies: List[dict]
+    watchlist: List[dict]
 
 
 @app.get("/")
@@ -183,3 +202,107 @@ def get_random_movies(count: int = 50):
         
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"ошибка получения фильмов: {str(e)}")
+    
+
+@app.get("/search_movies", response_model=SearchResponse)
+def search_movies(query: str):
+    """
+    нечёткий поиск фильмов. находит фильмы, даже если есть опечатки
+    """
+    all_movies = pd.read_sql("SELECT item_id, title, poster_url FROM items", engine)
+    
+    movie_titles = {row['title']: row for _, row in all_movies.iterrows()}
+    titles_list = list(movie_titles.keys())
+    
+    matches = process.extract(query, titles_list, scorer=fuzz.WRatio, limit=5)
+    
+    results = []
+    for title, score, _ in matches:
+        if score > 50: 
+            movie = movie_titles[title]
+            results.append({
+                "item_id": int(movie['item_id']),
+                "title": movie['title'],
+                "poster_url": movie['poster_url'],
+                "match_score": round(score, 2)
+            })
+            
+    return {"query": query, "results": results}
+
+@app.post("/rate_movie")
+def rate_movie(request: RateMovieRequest):
+    """сохраняет или обновляет оценку пользователя"""
+    try:
+        query = """
+            INSERT INTO interactions (user_id, item_id, rating)
+            VALUES (:user_id, :item_id, :rating)
+            ON CONFLICT (user_id, item_id) DO UPDATE SET rating = :rating
+        """
+        with engine.connect() as conn:
+            conn.execute(text(query), {
+                "user_id": request.user_id, 
+                "item_id": request.item_id, 
+                "rating": request.rating
+            })
+            conn.commit()
+        return {"status": "success", "message": "Оценка сохранена"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/watchlist")
+def update_watchlist(request: WatchlistRequest):
+    """добавляет или удаляет фильм из списка 'Хочу посмотреть'"""
+    try:
+        if request.action == "add":
+            query = """
+                INSERT INTO watchlist (user_id, item_id)
+                VALUES (:user_id, :item_id)
+                ON CONFLICT (user_id, item_id) DO NOTHING
+            """
+        elif request.action == "remove":
+            query = "DELETE FROM watchlist WHERE user_id = :user_id AND item_id = :item_id"
+        else:
+            raise HTTPException(status_code=400, detail="Неверное действие. Используй 'add' или 'remove'")
+            
+        with engine.connect() as conn:
+            conn.execute(text(query), {"user_id": request.user_id, "item_id": request.item_id})
+            conn.commit()
+        return {"status": "success", "action": request.action}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/user_profile", response_model=UserProfileResponse)
+def get_user_profile(user_id: int):
+    """Возвращает историю оценок и список 'Хочу посмотреть' для пользователя."""
+    try:
+        rated_query = """
+            SELECT i.item_id, i.title, i.poster_url, r.rating 
+            FROM interactions r
+            JOIN items i ON r.item_id = i.item_id
+            WHERE r.user_id = :user_id
+            ORDER BY r.watched_at DESC
+        """
+        rated_df = pd.read_sql(text(rated_query), engine, params={"user_id": user_id})
+        rated_movies = rated_df.to_dict(orient='records')
+        for m in rated_movies:
+            m['item_id'] = int(m['item_id'])
+
+        watchlist_query = """
+            SELECT i.item_id, i.title, i.poster_url 
+            FROM watchlist w
+            JOIN items i ON w.item_id = i.item_id
+            WHERE w.user_id = :user_id
+            ORDER BY w.added_at DESC
+        """
+        watchlist_df = pd.read_sql(text(watchlist_query), engine, params={"user_id": user_id})
+        watchlist = watchlist_df.to_dict(orient='records')
+        for m in watchlist:
+            m['item_id'] = int(m['item_id'])
+
+        return {
+            "user_id": user_id,
+            "rated_movies": rated_movies,
+            "watchlist": watchlist
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

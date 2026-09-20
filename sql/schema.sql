@@ -31,6 +31,16 @@ CREATE TABLE IF NOT EXISTS interactions (
     FOREIGN KEY (item_id) REFERENCES items(item_id) ON DELETE CASCADE
 );
 
+   -- таблица для списка "хочу посмотреть"
+   CREATE TABLE IF NOT EXISTS watchlist (
+       user_id INTEGER NOT NULL,
+       item_id INTEGER NOT NULL,
+       added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+       PRIMARY KEY (user_id, item_id),
+       FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+       FOREIGN KEY (item_id) REFERENCES items(item_id) ON DELETE CASCADE
+   );
+
 CREATE INDEX IF NOT EXISTS idx_interactions_user_id ON interactions(user_id);
 CREATE INDEX IF NOT EXISTS idx_interactions_item_id ON interactions(item_id);
 CREATE INDEX IF NOT EXISTS idx_items_genres ON items(genres);

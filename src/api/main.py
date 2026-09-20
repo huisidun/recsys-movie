@@ -59,7 +59,8 @@ class RatingItem(BaseModel):
 class NewUserRequest(BaseModel):
     age: int
     country: str
-    ratings: List[RatingItem] 
+    name: Optional[str] = None  
+    ratings: List[RatingItem]
 
 class NewUserResponse(BaseModel):
     user_id: int
@@ -98,7 +99,7 @@ class RecommendationRequest(BaseModel):
 
 @app.post("/recommend", response_model=RecommendationResponse)
 def get_recommendations(request: RecommendationRequest):
-    """принимает user_id и возвращает топ-K фильмов, опционально фильтрует по жанру"""
+    """Принимает user_id и возвращает топ-K фильмов, опционально фильтрует по жанру."""
     if model is None:
         raise HTTPException(status_code=500, detail="Модель не загружена")
 
@@ -106,19 +107,40 @@ def get_recommendations(request: RecommendationRequest):
     if user_check.empty:
         raise HTTPException(status_code=404, detail=f"Пользователь {request.user_id} не найден в базе")
     
+    genre_mapping = {
+        "Драма": "Drama",
+        "Комедия": "Comedy",
+        "Боевик": "Action",
+        "Фантастика": "Sci-Fi",
+        "Ужасы": "Horror",
+        "Триллер": "Thriller",
+        "Романтика": "Romance"
+    }
+    
     if request.genre:
-        all_items = pd.read_sql(f"SELECT item_id, title FROM items WHERE genres LIKE '%{request.genre}%'", engine)
+        english_genre = genre_mapping.get(request.genre, request.genre)
+        query = text("SELECT item_id, title FROM items WHERE genres LIKE :genre_pattern")
+        all_items = pd.read_sql(query, engine, params={"genre_pattern": f"%{english_genre}%"})
     else:
         all_items = pd.read_sql("SELECT item_id, title FROM items", engine)
     
+    if all_items.empty:
+        raise HTTPException(status_code=404, detail=f"Фильмы с жанром '{request.genre}' не найдены")
+    
     predictions = []
     for _, row in all_items.iterrows():
-        pred = model.predict(uid=request.user_id, iid=row['item_id'])
-        predictions.append({
-            "item_id": row['item_id'],
-            "title": row['title'],
-            "predicted_rating": pred.est
-        })
+        try:
+            pred = model.predict(uid=request.user_id, iid=row['item_id'])
+            predictions.append({
+                "item_id": row['item_id'],
+                "title": row['title'],
+                "predicted_rating": pred.est
+            })
+        except Exception as e:
+            continue
+        
+    if not predictions:
+        raise HTTPException(status_code=500, detail="Не удалось получить предсказания для фильмов")
         
     pred_df = pd.DataFrame(predictions)
     top_movies = pred_df.sort_values(by="predicted_rating", ascending=False).head(request.top_k)
@@ -152,9 +174,10 @@ def create_new_user(request: NewUserRequest):
         max_id_result = pd.read_sql(max_id_query, engine)
         new_user_id = int(max_id_result.iloc[0]['max_id']) + 1
         
+        username = request.name if request.name else f"user_{new_user_id}"
         insert_user_query = f"""
             INSERT INTO users (user_id, username, age, gender, country)
-            VALUES ({new_user_id}, 'new_user_{new_user_id}', {request.age}, 'M', '{request.country}')
+            VALUES ({new_user_id}, '{username}', {request.age}, 'M', '{request.country}')
         """
         with engine.connect() as conn:
             conn.execute(text(insert_user_query))

@@ -5,31 +5,31 @@ from sqlalchemy import create_engine
 
 st.set_page_config(page_title="Movie Recommender", page_icon="", layout="wide")
 
-if 'theme' not in st.session_state:
-    st.session_state.theme = 'light'
-
-def apply_theme(theme):
-    if theme == 'dark':
-        st.markdown("""
-        <style>
-        .stApp { background-color: #0e1117; color: #fafafa; }
-        .stButton>button { background-color: #262730; color: white; }
-        </style>
-        """, unsafe_allow_html=True)
-    elif theme == 'light':
-        st.markdown("""
-        <style>
-        .stApp { background-color: white; color: black; }
-        </style>
-        """, unsafe_allow_html=True)
-
-apply_theme(st.session_state.theme)
+st.markdown("""
+<style>
+@media (prefers-color-scheme: dark) {
+    .stApp { background-color: #2b2b2b !important; color: #e0e0e0 !important; }
+    .stSidebar { background-color: #333333 !important; }
+    .stButton>button { background-color: #3a3a3a !important; color: #e0e0e0 !important; border: 1px solid #555 !important; }
+    .stTextInput>div>div>input, .stSelectbox>div>div>select, .stNumberInput>div>div>input {
+        background-color: #3a3a3a !important; color: #e0e0e0 !important; border: 1px solid #555 !important;
+    }
+    h1, h2, h3 { color: #f0f0f0 !important; }
+}
+@media (prefers-color-scheme: light) {
+    .stApp { background-color: #f5f5f5 !important; color: #333333 !important; }
+    .stSidebar { background-color: #e8e8e8 !important; }
+    .stButton>button { background-color: #ffffff !important; color: #333333 !important; border: 1px solid #ccc !important; }
+    h1, h2, h3 { color: #222222 !important; }
+}
+</style>
+""", unsafe_allow_html=True)
 
 @st.cache_resource
 def get_db_engine():
     return create_engine("postgresql://postgres:postgres@localhost:5433/recsys")
 
-@st.cache_data
+@st.cache_data(ttl=30)
 def get_users_list():
     engine = get_db_engine()
     return pd.read_sql("SELECT user_id, username, age, country FROM users ORDER BY user_id", engine)
@@ -53,12 +53,17 @@ def get_recommendations(user_id, top_k=10, genre=None):
 
 if 'page' not in st.session_state:
     st.session_state.page = 'home'
+if 'selected_user_id' not in st.session_state:
+    st.session_state.selected_user_id = None
+if 'search_query' not in st.session_state:
+    st.session_state.search_query = ""
 
 st.sidebar.title("Movie Recommender")
 st.sidebar.markdown("---")
 
 if st.sidebar.button("Главная"):
     st.session_state.page = 'home'
+    st.session_state.search_query = ""  
     st.rerun()
 
 if st.sidebar.button("Личный кабинет"):
@@ -67,25 +72,13 @@ if st.sidebar.button("Личный кабинет"):
 
 if st.sidebar.button("Новый пользователь"):
     st.session_state.page = 'new_user'
-    st.rerun()
-
-st.sidebar.markdown("---")
-st.sidebar.subheader("Тема оформления")
-theme = st.sidebar.radio(
-    "Выберите тему:",
-    ["Светлая", "Тёмная", "Системная"],
-    index=0 if st.session_state.theme == 'light' else 1
-)
-
-if theme == "Светлая" and st.session_state.theme != 'light':
-    st.session_state.theme = 'light'
-    st.rerun()
-elif theme == "Тёмная" and st.session_state.theme != 'dark':
-    st.session_state.theme = 'dark'
+    st.session_state.search_query = ""  
     st.rerun()
 
 st.sidebar.markdown("---")
 st.sidebar.caption("Рекомендательная система фильмов v1.0")
+st.sidebar.caption("Гридасова Ангелина")
+
 
 if st.session_state.page == 'home':
     st.title("Персональные рекомендации фильмов")
@@ -93,22 +86,23 @@ if st.session_state.page == 'home':
     Этот сервис помогает вам находить фильмы, которые могут вам понравиться, 
     на основе ваших предпочтений и оценок.
     
-    Как это работает:
+    **Как это работает:**
     
     Система анализирует ваши оценки фильмов и сравнивает их с оценками других пользователей. 
     На основе этого анализа она предсказывает, какие фильмы вам могут понравиться, 
     даже если вы ещё не слышали о них.
     
-    Для чего это можно использовать:
+    **Для чего это можно использовать:**
     
     - Найти интересные фильмы для просмотра
     - Открыть для себя новые жанры и режиссёров
     - Составить список фильмов, которые хочется посмотреть
     - Получить персональные рекомендации на основе ваших вкусов
     
-    Начните с регистрации нового пользователя или войдите в существующий аккаунт, 
-    чтобы получить персональные рекомендации.
+    Начните с регистрации нового пользователя или войдите в существующий аккаунт 
+    через личный кабинет, чтобы получить персональные рекомендации.
     """)
+
 
 elif st.session_state.page == 'profile':
     st.title("Личный кабинет")
@@ -123,11 +117,61 @@ elif st.session_state.page == 'profile':
         label = f"{row['username']} ({row['age']} лет, {row['country']})"
         user_options[label] = row['user_id']
     
-    selected_label = st.selectbox("Выберите пользователя:", options=list(user_options.keys()), index=0)
+    default_index = 0
+    if st.session_state.selected_user_id and st.session_state.selected_user_id in user_options.values():
+        default_index = list(user_options.values()).index(st.session_state.selected_user_id)
+    
+    selected_label = st.selectbox("Выберите пользователя:", options=list(user_options.keys()), index=default_index)
     selected_user_id = user_options[selected_label]
+    st.session_state.selected_user_id = selected_user_id  
+    
+    st.markdown("---")
+    st.subheader("Получить рекомендации")
+    
+    col_rec1, col_rec2 = st.columns(2)
+    with col_rec1:
+        top_k = st.slider("Количество рекомендаций:", min_value=3, max_value=20, value=10, key="rec_top_k")
+    with col_rec2:
+        genre = st.selectbox("Жанр (необязательно):", [None, "Драма", "Комедия", "Боевик", "Фантастика", "Ужасы", "Триллер", "Романтика"], key="rec_genre")
+    
+    if st.button("Получить рекомендации", type="primary", key="btn_get_rec"):
+        with st.spinner("Генерируем рекомендации..."):
+            recommendations = get_recommendations(selected_user_id, top_k, genre)
+        
+        if recommendations and 'recommendations' in recommendations:
+            st.success(f"Найдено {len(recommendations['recommendations'])} рекомендаций!")
+            engine = get_db_engine()
+            
+            for i, movie in enumerate(recommendations['recommendations']):
+                poster_query = f"SELECT poster_url, overview FROM items WHERE item_id = {movie['item_id']}"
+                poster_df = pd.read_sql(poster_query, engine)
+                poster_url = poster_df.iloc[0]['poster_url'] if not poster_df.empty else None
+                overview = poster_df.iloc[0]['overview'] if not poster_df.empty and poster_df.iloc[0]['overview'] else ""
+                
+                col1, col2, col3 = st.columns([1, 3, 1])
+                with col1:
+                    st.image(poster_url if poster_url else "https://via.placeholder.com/150x225/4CAF50/FFFFFF?text=No+Poster", width=150)
+                with col2:
+                    st.subheader(f"{i+1}. {movie['title']}")
+                    st.markdown(f"**Оценка:** {movie['predicted_rating']}/5.0")
+                    if overview:
+                        st.caption(overview[:150])
+                with col3:
+                    st.metric("Рейтинг", f"{movie['predicted_rating']}")
+                if i < len(recommendations['recommendations']) - 1:
+                    st.divider()
+        else:
+            st.warning("Не удалось получить рекомендации.")
+    
+    st.markdown("---")
     
     st.subheader("Поиск фильмов")
-    search_query = st.text_input("Введите название фильма (поиск работает даже с опечатками):", key="movie_search")
+    search_query = st.text_input(
+        "Введите название фильма (поиск работает даже с опечатками):", 
+        value=st.session_state.search_query,
+        key="movie_search"
+    )
+    st.session_state.search_query = search_query 
     
     if search_query and len(search_query) > 2:
         with st.spinner("Ищем фильмы..."):
@@ -204,56 +248,18 @@ elif st.session_state.page == 'profile':
                         st.rerun()
         else:
             st.info("Список пуст.")
-    
-    st.markdown("---")
-    
-    st.subheader("Получить рекомендации")
-    
-    col_rec1, col_rec2 = st.columns(2)
-    with col_rec1:
-        top_k = st.slider("Количество рекомендаций:", min_value=3, max_value=20, value=10)
-    with col_rec2:
-        genre = st.selectbox("Жанр:", [None, "Драма", "Комедия", "Боевик", "Фантастика", "Ужасы", "Триллер", "Романтика"])
-    
-    if st.button("Получить рекомендации", type="primary"):
-        with st.spinner("Генерируем рекомендации..."):
-            recommendations = get_recommendations(selected_user_id, top_k, genre)
-        
-        if recommendations and 'recommendations' in recommendations:
-            st.success(f"Найдено {len(recommendations['recommendations'])} рекомендаций!")
-            engine = get_db_engine()
-            
-            for i, movie in enumerate(recommendations['recommendations']):
-                poster_query = f"SELECT poster_url, overview FROM items WHERE item_id = {movie['item_id']}"
-                poster_df = pd.read_sql(poster_query, engine)
-                poster_url = poster_df.iloc[0]['poster_url'] if not poster_df.empty else None
-                overview = poster_df.iloc[0]['overview'] if not poster_df.empty and poster_df.iloc[0]['overview'] else ""
-                
-                col1, col2, col3 = st.columns([1, 3, 1])
-                with col1:
-                    st.image(poster_url if poster_url else "https://via.placeholder.com/150x225/4CAF50/FFFFFF?text=No+Poster", width=150)
-                with col2:
-                    st.subheader(f"{i+1}. {movie['title']}")
-                    st.markdown(f"**Оценка:** {movie['predicted_rating']}/5.0")
-                    if overview:
-                        st.caption(overview[:150])
-                with col3:
-                    st.metric("Рейтинг", f"{movie['predicted_rating']}")
-                if i < len(recommendations['recommendations']) - 1:
-                    st.divider()
-        else:
-            st.warning("Не удалось получить рекомендации.")
-
 
 elif st.session_state.page == 'new_user':
     st.title("Регистрация нового пользователя")
     
     st.subheader("Расскажите о себе")
-    col1, col2 = st.columns(2)
+    col1, col2, col3 = st.columns(3)
     with col1:
-        new_age = st.number_input("Ваш возраст", min_value=10, max_value=100, value=25)
+        new_name = st.text_input("Как к вам обращаться?", value="", key="new_user_name")
     with col2:
-        new_country = st.selectbox("Ваша страна", ["RU", "US", "DE", "FR", "UK", "JP", "CA", "AU", "IT", "ES"])
+        new_age = st.number_input("Ваш возраст", min_value=10, max_value=100, value=25, key="new_user_age")
+    with col3:
+        new_country = st.selectbox("Ваша страна", ["RU", "US", "DE", "FR", "UK", "JP", "CA", "AU", "IT", "ES"], key="new_user_country")
     
     st.markdown("---")
     st.subheader("Оцените фильмы")
@@ -339,6 +345,7 @@ elif st.session_state.page == 'new_user':
                 payload = {
                     "age": int(new_age),
                     "country": str(new_country),
+                    "name": str(new_name) if new_name else None,
                     "ratings": [{"item_id": int(k), "rating": float(v)} for k, v in st.session_state.ratings.items()]
                 }
                 
@@ -346,7 +353,10 @@ elif st.session_state.page == 'new_user':
                     response = requests.post("http://127.0.0.1:8000/create_user", json=payload, timeout=10)
                     if response.status_code == 200:
                         new_user_id = response.json()['user_id']
+                        st.session_state.selected_user_id = new_user_id  # Сохраняем нового пользователя
                         st.success(f"Профиль создан! Ваш ID: {new_user_id}")
+                        
+                        get_users_list.clear()
                         
                         with st.spinner("Генерируем рекомендации..."):
                             recommendations = get_recommendations(new_user_id, top_k=10)

@@ -44,3 +44,5 @@ CREATE TABLE IF NOT EXISTS interactions (
 CREATE INDEX IF NOT EXISTS idx_interactions_user_id ON interactions(user_id);
 CREATE INDEX IF NOT EXISTS idx_interactions_item_id ON interactions(item_id);
 CREATE INDEX IF NOT EXISTS idx_items_genres ON items(genres);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_users_username_ci
+    ON users (LOWER(TRIM(username)));

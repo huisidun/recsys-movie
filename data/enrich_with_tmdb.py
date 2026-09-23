@@ -7,12 +7,14 @@ import requests
 import pandas as pd
 from sqlalchemy import create_engine, text
 from dotenv import load_dotenv
+from pathlib import Path
 
 load_dotenv()
 
 TMDB_API_KEY = os.getenv("TMDB_API_KEY")
 TMDB_BASE_URL = "https://api.themoviedb.org/3"
 IMAGE_BASE_URL = "https://image.tmdb.org/t/p/w500"
+LINKS_PATH = Path(__file__).resolve().parent.parent / "ml-latest-small" / "links.csv"
 
 if not TMDB_API_KEY:
     raise ValueError(
@@ -27,6 +29,29 @@ DB_CONFIG = {
     "user": os.getenv("DB_USER", "postgres"),
     "password": os.getenv("DB_PASSWORD", "postgres"),
 }
+
+def get_movie_by_tmdb_id(tmdb_id, max_retries=3):
+    """Получает фильм по точному TMDB ID из links.csv."""
+    if pd.isna(tmdb_id):
+        return None
+
+    movie_url = f"{TMDB_BASE_URL}/movie/{int(tmdb_id)}"
+    params = {
+        "api_key": TMDB_API_KEY,
+        "language": "ru-RU",
+    }
+
+    for attempt in range(max_retries):
+        try:
+            response = requests.get(movie_url, params=params, timeout=15)
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            print(f"  Попытка {attempt + 1}/{max_retries} не удалась: {e}")
+            if attempt < max_retries - 1:
+                time.sleep(2 ** attempt)
+    return None
+
 
 def search_movie_on_tmdb(title, year=None, max_retries=3):
     """
@@ -82,6 +107,12 @@ def enrich_movies():
     print("загрузка фильмов без постеров из БД..")
     query = "SELECT item_id, title FROM items WHERE poster_url IS NULL"
     movies_df = pd.read_sql(query, engine)
+    if LINKS_PATH.exists():
+        links_df = pd.read_csv(LINKS_PATH, usecols=["movieId", "tmdbId"])
+        links_df = links_df.rename(columns={"movieId": "item_id", "tmdbId": "tmdb_id"})
+        movies_df = movies_df.merge(links_df, on="item_id", how="left")
+    else:
+        movies_df["tmdb_id"] = None
     
     total_to_process = len(movies_df)
     print(f"найдено {total_to_process} фильмов для обогащения")
@@ -103,7 +134,13 @@ def enrich_movies():
         if (idx + 1) % 50 == 0:
             print(f"прогресс: {idx + 1}/{total_to_process} (обновлено: {updated_count}, не найдено: {not_found_count}, ошибок: {error_count})")
         
-        poster_url, overview = search_movie_on_tmdb(title)
+        tmdb_movie = get_movie_by_tmdb_id(row["tmdb_id"])
+        if tmdb_movie:
+            poster_path = tmdb_movie.get("poster_path")
+            poster_url = f"{IMAGE_BASE_URL}{poster_path}" if poster_path else None
+            overview = tmdb_movie.get("overview", "")
+        else:
+            poster_url, overview = search_movie_on_tmdb(title)
         
         if poster_url or overview:
             update_query = """

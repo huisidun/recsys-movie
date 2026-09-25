@@ -652,14 +652,6 @@ def render_watchlist(user_id, watchlist):
     if not watchlist:
         st.info("Список пуст.")
         return
-    csv_data = pd.DataFrame(watchlist).to_csv(index=False).encode("utf-8")
-    st.download_button(
-        "Скачать список",
-        data=csv_data,
-        file_name=f"watchlist_user_{user_id}.csv",
-        mime="text/csv",
-        use_container_width=True,
-    )
     for movie in watchlist:
         col1, col2 = st.columns([3, 1])
         with col1:

@@ -33,7 +33,7 @@ def train_and_save():
     model = SVD(n_factors=50, n_epochs=20, lr_all=0.005, reg_all=0.02, random_state=42)
     model.fit(trainset)
     
-    model_path = "models/svd_model.pkl"
+    model_path = "models/svd_movielens_model.pkl"
     print(f"сохраняем модель в {model_path}..")
     joblib.dump(model, model_path)
     

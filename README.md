@@ -74,45 +74,6 @@ SVD(
 - загрузка постеров и описаний из TMDB;
 - получение режиссёров и актёров из TMDB credits;
 
-## Архитектура
-
-<img src="images/schema.png" width="400"/>
-
-
-```text
-                         +----------------------+
-                         |      Пользователь    |
-                         +----------+-----------+
-                                    |
-                                    v
-                         +----------------------+
-                         |      Streamlit UI    |
-                         |       app.py         |
-                         +----------+-----------+
-                                    |
-                                    v
-                         +----------------------+
-                         |      FastAPI API     |
-                         |   src/api/main.py    |
-                         +----------+-----------+
-                                    |
-                 +------------------+------------------+
-                 |                                     |
-                 v                                     v
-        +-------------------+                +-------------------+
-        | PostgreSQL        |                | SVD model         |
-        | users, items,     |                | Joblib / Surprise |
-        | interactions,     |                +-------------------+
-        | watchlist         |
-        +-------------------+
-                 ^
-                 |
-        +-------------------+
-        | TMDB API          |
-        | posters, overview |
-        | credits           |
-        +-------------------+
-```
 
 ## Технологический стек
 
@@ -128,30 +89,6 @@ SVD(
 | Поиск | RapidFuzz |
 | Инфраструктура | Docker Compose |
 
-## Структура проекта
-
-```text
-.
-├── app.py                    # Streamlit-приложение
-├── requirements.txt          # Python-зависимости
-├── docker-compose.yml        # PostgreSQL в Docker
-├── sql/
-│   ├── schema.sql            # схема БД и индексы
-│   └── queries.sql           # вспомогательные SQL-запросы
-├── data/
-│   ├── load_movielens.py     # загрузка MovieLens в PostgreSQL
-│   ├── enrich_with_tmdb.py   # обогащение фильмов через TMDB
-│   ├── update_movies_to_russian.py
-│   └── generate_data.py
-├── src/
-│   ├── api/
-│   │   └── main.py           # FastAPI-сервис
-│   ├── models/
-│   │   └── train_svd.py      # обучение и сохранение SVD-модели
-│   └── utils/
-├── models/                   # локально сохранённые модели, не хранятся в Git
-└── ml-latest-small/          # локально загруженный датасет, не хранятся в Git
-```
 
 ## Требования
 
@@ -191,8 +128,6 @@ pip install -r requirements.txt
 ```env
 TMDB_API_KEY=your_tmdb_api_key
 ```
-
-Ключ используется только для обращения к TMDB API. Не добавляйте `.env` в Git.
 
 ### 3. Запуск PostgreSQL
 
@@ -307,7 +242,6 @@ streamlit run app.py
 LOWER(TRIM(username))
 ```
 
-Это предотвращает регистрацию вариантов вроде `Alex`, `alex` и ` Alex ` как разных профилей.
 
 ## Интерфейс сервиса
 
@@ -371,7 +305,7 @@ LOWER(TRIM(username))
 
 Сценарий валидации, который показывает ошибку до отправки формы, если имя уже существует в базе данных.
 
-<img src="images/username-validation.png" width="200"/>
+<img src="images/username-validation.png" width="330"/>
 
 ## Известные ограничения
 

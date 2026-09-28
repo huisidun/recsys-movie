@@ -2,15 +2,13 @@
 
 Персональная рекомендательная система фильмов на основе пользовательских оценок
 
-**Streamlit · FastAPI · PostgreSQL · Surprise SVD · PyTorch · TMDB API**
+**Streamlit · FastAPI · PostgreSQL · Surprise SVD · TMDB API**
 
 ---
 
 ## О проекте
 
 Movie Recommender — рекомендательная система, которая подбирает фильмы на основе истории оценок пользователя. Приложение объединяет интерактивный веб-интерфейс, API для бизнес-логики, PostgreSQL для хранения данных и модель коллаборативной фильтрации SVD.
-
-Проект построен вокруг полного пользовательского сценария:
 
 1. пользователь выбирает существующий профиль или создаёт новый;
 2. новый пользователь оценивает несколько фильмов в onboarding-сценарии;
@@ -69,24 +67,17 @@ SVD(
 
 Модель строит латентные представления пользователей и фильмов по матрице оценок. После обучения она сохраняется в `models/svd_movielens_model.pkl`, откуда загружается FastAPI-сервисом при старте.
 
-```text
-PostgreSQL interactions -> Dataset.load_from_df
-                         -> SVD.fit(trainset)
-                         -> Joblib model artifact
-                         -> FastAPI /recommend
-```
-
 ### Обогащение данных
 
 - исходный датасет MovieLens;
 - сопоставление `movieId` и `tmdbId` через `links.csv`;
 - загрузка постеров и описаний из TMDB;
 - получение режиссёров и актёров из TMDB credits;
-- fallback-логика для фильмов без доступного постера в базе.
 
 ## Архитектура
 
-![архитектура](images/schema.png)
+<img src="images/schema.png" width="400"/>
+
 
 ```text
                          +----------------------+
@@ -336,31 +327,51 @@ LOWER(TRIM(username))
 
 Результат работы рекомендательной модели: карточки фильмов, предсказанный рейтинг и фильтр по жанру.
 
-![Персональные рекомендации](images/recommendations.png)
+<table>
+  <tr>
+    <td><img src="images/recommendations.png" width="400"/></td>
+    <td><img src="images/recommendations2.png" width="400"/></td>
+  </tr>
+</table>
 
 ### Окно подробной информации
 
 Модальное окно с постером, описанием, жанрами, актёрами, оценкой и действиями пользователя.
 
-![Окно подробной информации](images/movie-details.png)
+<table>
+  <tr>
+    <td><img src="images/movie-details.png" width="400"/></td>
+    <td><img src="images/movie-details2.png" width="400"/></td>
+  </tr>
+</table>
 
 ### Личный кабинет
 
 Профиль пользователя со статистикой, историей оценок, watchlist и поиском фильмов.
 
-![Личный кабинет](images/profile.png)
+<table>
+  <tr>
+    <td><img src="images/profile.png" width="400"/></td>
+    <td><img src="images/profile2.png" width="400"/></td>
+  </tr>
+</table>
 
 ### Регистрация и onboarding
 
 Форма нового профиля и последовательная оценка фильмов, используемая для формирования первых рекомендаций.
 
-![Регистрация нового пользователя](images/onboarding.png)
+<table>
+  <tr>
+    <td><img src="images/onboarding.png" width="400"/></td>
+    <td><img src="images/onboarding2.png" width="400"/></td>
+  </tr>
+</table>
 
 ### Проверка уникальности имени
 
 Сценарий валидации, который показывает ошибку до отправки формы, если имя уже существует в базе данных.
 
-![Проверка уникальности имени](images/username-validation.png)
+<img src="images/username-validation.png" width="200"/>
 
 ## Известные ограничения
 
